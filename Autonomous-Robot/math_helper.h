@@ -14,7 +14,7 @@
 // conversion from int, the number has to be maximum a 16 bits number
 #define INT_TO_Q16(x) (((q16_t)(x)) * 65536L)
 // conversion from float
-#define FLOAT_TO_Q16(x) ((q16_t)((x) * 65536.0f))
+#define FLOAT_TO_Q16(x) ((q16_t)((float)(x) * 65536.0f))
 // conversion from q16 to int
 #define Q16_TO_INT(x) ((int16_t)((x) >> 16))
 

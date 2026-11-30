@@ -10,14 +10,7 @@
 extern volatile bool stop_robot;
 
 // Enum that represents the current status of the robot, so the global planner knows how to act
-typedef enum {
-    NAV_HOME,
-    NAV_SCANNING,
-    NAV_WAYPOINT,
-    NAV_EXPLORING,
-    NAV_GUIDED,
-    NAV_STOP
-} NavigationState;
+typedef enum { NAV_HOME, NAV_WAYPOINT, NAV_EXPLORING, NAV_GUIDED, NAV_STOP } NavigationState;
 
 typedef struct {
     Vec2 pos;     // two dimensional vector

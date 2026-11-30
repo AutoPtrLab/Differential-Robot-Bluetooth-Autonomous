@@ -77,9 +77,9 @@ int main(void) {
             desired_pos = global_planer(&robot_info);
             desired_vel = local_planer(&robot_info, desired_pos);
             // sending the bluetooth data
-            bt_send_data(&robot_info.pose, 10, START_BYTE);
+            bt_send_data(&robot_info.pose, 10, START_BYTE_ODOMETRY);
             // d = ds_get_dist();
-            // bt_send_data(&d, 12);
+            // bt_send_data(&d, 12, START_BYTE_DISTANCES);
 
             debug_main_loop = false;
         }
@@ -113,4 +113,10 @@ void config_ports(void) {
     config_ds();
     config_odometry();
     config_task_timer();
+    P6DIR &= ~(BIT1 | BIT3);
+    P6REN |= BIT1 | BIT3;
+    P6OUT |= BIT1 | BIT3;
+    P7DIR &= ~(BIT4);
+    P7REN |= BIT4;
+    P7OUT |= BIT4;
 }

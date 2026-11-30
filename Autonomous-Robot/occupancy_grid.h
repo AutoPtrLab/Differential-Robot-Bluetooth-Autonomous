@@ -3,12 +3,17 @@
 #ifndef OCCUPANCY_GRID_H
 #define OCCUPANCY_GRID_H
 #include "math_helper.h"
+#include "robot_info.h"
 #include <stdint.h>
 #define GRID_SIZE 56
 // this is equal to grdis size since each position in the matrix contains 4 positions
 #define HALF_SIZE (GRID_SIZE)
 // the start of the grid map message
 #define START_MAP_BYTE 0xAB
+// minimum distance that interferes with the robot
+#define MIN_DIST 100
+// maximum distance we want to believe our sensors
+#define MAX_DIST FLOAT_TO_Q16(0.8)
 
 // in the occupancy _grid,we are representing each 12.5 cm squares with half byte
 //  right now we can think of this as a _grid that each of the componentes can divide in 4 more
@@ -20,6 +25,11 @@
 //
 //
 
+// to make the map less prone to errors we will not update the map if the robot is goiing to fast
+#define MAX_ANG_VEL FLOAT_TO_Q16(0.4)
+#define FRONT_SENSOR_OFF FLOAT_TO_Q16(0.08)
+#define SIDE_SENSOR_OFF FLOAT_TO_Q16(0.05)
+
 extern uint16_t _grid[GRID_SIZE][GRID_SIZE];
 
 extern const uint16_t NIBBLE_MASK[4];
@@ -27,7 +37,7 @@ extern const uint8_t NIBBLE_SHIFT[4];
 
 // wrapper for the bluetooth sender,is blocking and it will last a lot, so
 // it can only be done when the robot has stopped its trajectory
-void send_mapgrid(void);
+void send_mapgrid(const Pose2D *last_position);
 // initialize grid to 7
 static inline void init_grid() {
     for (int8_t i = GRID_SIZE - 1; i >= 0; i--) {
@@ -193,7 +203,7 @@ inline static void no_obstacle_update(const Vec2 *const origin, const Vec2 *cons
     int16_t x = x1;
     int16_t y = y1;
     while (x != x2 || y != y2) {
-        _update_cell(x, y, -2);
+        _update_cell(x, y, -1);
         if (av >= 0) {
             x += inc_xi;
             y += inc_yi;

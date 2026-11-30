@@ -46,8 +46,8 @@ static inline bool is_obstacle(const uint16_t grid[GRID_SIZE][GRID_SIZE], int16_
     if (x < 0 || x >= GRID_SIZE || y < 0 || y >= GRID_SIZE) {
         return true;
     }
-    // return ((grid[y][x] & 0x8888) != 0) && ((grid[y][x] & 0x4444) != 0);
-    return ((grid[y][x] & 0x8888) != 0);
+    return ((grid[y][x] & 0x8888) != 0) && ((grid[y][x] & 0x4444) != 0);
+    // return ((grid[y][x] & 0x8888) != 0);
 }
 static inline bool is_unknown(const uint16_t grid[GRID_SIZE][GRID_SIZE], uint8_t x, uint8_t y) {
     // if the four tiles are unknonw

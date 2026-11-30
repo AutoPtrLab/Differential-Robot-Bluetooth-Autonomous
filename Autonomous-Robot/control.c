@@ -36,8 +36,8 @@ void update_control(int16_t linear_vel, int16_t ang_vel, int16_t left_enc, int16
         left = -left;
     }
 
-    if (left < 18)
-        left = 18;
+    if (left < 22)
+        left = 22;
     mt_change_left_speed((uint8_t)left);
 
     if (right > 0) {
@@ -50,8 +50,8 @@ void update_control(int16_t linear_vel, int16_t ang_vel, int16_t left_enc, int16
         right = -right;
     }
 
-    if (right < 18)
-        right = 18;
+    if (right < 22)
+        right = 22;
     mt_change_right_speed((uint8_t)right);
 }
 

@@ -21,11 +21,44 @@ q16_t ang;
 
 #define MAX_GOAL_DIST FLOAT_TO_Q16(0.5)
 static uint16_t find_patrol_goal(uint8_t curr_x, uint8_t curr_y);
-static void nav_stop_routine(RobotInfo *info);
+static inline void nav_stop_routine(RobotInfo *info);
+static inline void nav_stop_routine(RobotInfo *info);
+static inline void nav_waypoint_routine(RobotInfo *info, Pose2D *desired_pose,
+                                        const uint16_t *waypoints, uint8_t num_waypoints,
+                                        uint8_t *curr_waypoint);
+static inline void nav_exploring_routine(RobotInfo *info, Pose2D *desired_pose, uint16_t *waypoints,
+                                         uint8_t *num_waypoints, uint8_t *curr_waypoint);
+static inline void nav_home_routine(RobotInfo *info, Pose2D *desired_pose, uint16_t *waypoints,
+                                    uint8_t *num_waypoints, uint8_t *curr_waypoint);
+static inline void nav_guided_routine(RobotInfo *info);
+// to check if the robot has not reached the waypoint in the adecuate
 VelData local_planer(RobotInfo *info, Pose2D desired_position) {
 
-    // ang = info.in.e.posang;
-    // Pose2D info.= (e.posPose2D){(Vec2){0, 0}, 0};
+    // desired_position.pos.x = INT_TO_Q16(-2);
+    // desired_position.pos.y = INT_TO_Q16(0);
+    if ((P6IN & BIT1) == 0) {
+        P1OUT ^= BIT0;
+    }
+    if ((P6IN & BIT3) == 0) {
+        P1OUT ^= BIT0;
+    }
+    if ((P7IN & BIT4) == 0) {
+        P1OUT ^= BIT0;
+    }
+
+    SensorDistances dists = ds_get_dist();
+
+    if (dists.front_dist < FLOAT_TO_Q16(0.2)) {
+
+        Vec2 obstacle_vec = (Vec2){Q16_mult(Q16_cos(info->pose.ang), FLOAT_TO_Q16(0.2)),
+                                   Q16_mult(Q16_sin(info->pose.ang), FLOAT_TO_Q16(0.2))};
+
+        obstacle_update(&info->pose.pos, &obstacle_vec);
+
+        info->nav_state = NAV_EXPLORING;
+        return (VelData){0, (dists.left_dist > dists.right_dist) ? 25 : -25};
+    }
+
     Vec2 total_force = VEC_ZERO();
     Vec2 goal_vec = VEC_sub(&desired_position.pos, &info->pose.pos);
     if (goal_vec.x > MAX_GOAL_DIST)
@@ -38,7 +71,7 @@ VelData local_planer(RobotInfo *info, Pose2D desired_position) {
         goal_vec.y = -MAX_GOAL_DIST;
 
     // if we have already reached the desired position in a certain range
-    if (VEC_length_sq(&goal_vec) < 10000000) {
+    if (VEC_length_sq(&goal_vec) < 42949672) {
 
         info->reached_waypoint = true;
         return (VelData){0, 0};
@@ -50,26 +83,26 @@ VelData local_planer(RobotInfo *info, Pose2D desired_position) {
     int16_t ry = (int16_t)(info->pose.pos.y >> 13) + HALF_SIZE;
 
     // now we search around the grid to make our potencial field
-    for (int i = -3; i <= 3; i++) {
-        for (int j = -3; j <= 3; j++) {
-            // we dont check the robot current cell(division by zero)
-            if (j == 0 && i == 0) {
-                continue;
-            }
+    // for (int i = -3; i <= 3; i++) {
+    //     for (int j = -3; j <= 3; j++) {
+    //         // we dont check the robot current cell(division by zero)
+    //         if (j == 0 && i == 0) {
+    //             continue;
+    //         }
 
-            // Dentro del bucle (-3 a +3 celdas = ±37.5 cm):
-            uint8_t value = get_grid_from_bresenham(rx + j, ry + i);
-            // if the value is zero we dont really have to add any force
-            if (value <= 7) {
-                continue;
-            }
-            int32_t dist_sq = j * j + i * i;
-            Vec2 repulsive_vec = {.x = (-j * INT_TO_Q16(1)) / dist_sq,
-                                  .y = (-i * INT_TO_Q16(1)) / dist_sq};
-            repulsive_vec = VEC_scalar_Q16_mut(&repulsive_vec, value * KREPULSIVE);
-            total_force = VEC_sum(&total_force, &repulsive_vec);
-        }
-    }
+    //         // Dentro del bucle (-3 a +3 celdas = ±37.5 cm):
+    //         uint8_t value = get_grid_from_bresenham(rx + j, ry + i);
+    //         // if the value is zero we dont really have to add any force
+    //         if (value <= 7) {maf
+    //             continue;
+    //         }
+    //         int32_t dist_sq = j * j + i * i;
+    //         Vec2 repulsive_vec = {.x = (-j * INT_TO_Q16(1)) / dist_sq,
+    //                               .y = (-i * INT_TO_Q16(1)) / dist_sq};
+    //         repulsive_vec = VEC_scalar_Q16_mut(&repulsive_vec, value * KREPULSIVE);
+    //         total_force = VEC_sum(&total_force, &repulsive_vec);
+    //     }
+    // }
 
     // we change the global vectors to local coordinates of the robot
     total_force = (Vec2){.x = Q16_mult(total_force.x, Q16_cos(info->pose.ang)) +
@@ -77,168 +110,66 @@ VelData local_planer(RobotInfo *info, Pose2D desired_position) {
                          .y = Q16_mult(total_force.x, -Q16_sin(info->pose.ang)) +
                               Q16_mult(total_force.y, Q16_cos(info->pose.ang))};
     VelData data;
-
-    data.linear_vel = (total_force.x >> 15);
-    data.ang_vel = (total_force.y >> 15);
-    // linear_vel = data.linear_vel;
-    // ang_vel = data.ang_vel;
+    q16_t lx = total_force.x, ly = total_force.y;
+    if (lx <= 0) {
+        data.linear_vel = 0;
+        data.ang_vel = (ly < 0) ? -25 : 25;
+    } else {
+        data.linear_vel = lx >> 15;
+        data.ang_vel = ly >> 15;
+        if (data.linear_vel < 20)
+            data.linear_vel = 20;
+        if (data.linear_vel > 35)
+            data.linear_vel = 35;
+        if (data.ang_vel > 15)
+            data.ang_vel = 15;
+        if (data.ang_vel < -15)
+            data.ang_vel = -15;
+    }
     return data;
 }
 
 Pose2D global_planer(RobotInfo *info) {
-    // if (info->is_stucked) {
-    // info->is_stucked = false;
-    // info->nav_state = NAV_EXPLORING;
-    // }
-    // variable holding the waypoints of the exploring route
     static uint16_t waypoints[MAX_WAYPOINTS];
-    // number of waypoints active
     static uint8_t num_waypoints = 0;
-    // current destiny waypoint
     static uint8_t curr_waypoint = 0;
+    // checks if the robot is stucked or cannot reached the current waypoint, in which case the
+    // robot recalculates the route
+    static uint8_t security_counter = 0;
 
     Pose2D desired_pose = info->pose;
 
     switch (info->nav_state) {
-
-    // when the robot has the waypoints defined and it has to follow them
     case NAV_WAYPOINT:
-        if (info->reached_waypoint) {
 
-            info->reached_waypoint = false;
-
-            curr_waypoint++;
-            // if we have reached the final waypoint we explore once again
-            if (curr_waypoint >= num_waypoints) {
-                info->nav_state = NAV_EXPLORING;
-                break;
-            }
+        if (++security_counter >= WAYPOINT_TIMEOUT) {
+            info->nav_state = NAV_EXPLORING;
+            break;
         }
-        // we scaled once again , multiplying by 2^14 ,substracting the offset and adding
-        // the 12.5 cm to go to the center of the tile
-        desired_pose.pos.x =
-            (((q16_t)(uint8_t)(waypoints[curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
-            ((q16_t)1 << 13);
-        desired_pose.pos.y =
-            (((q16_t)(uint8_t)(waypoints[curr_waypoint]) - (GRID_SIZE / 2)) << 14) +
-            ((q16_t)1 << 13);
+
+        // if this is true we go to explore one againg since the current path apears to be
+        // obstructed
+        nav_waypoint_routine(info, &desired_pose, waypoints, num_waypoints, &curr_waypoint);
         break;
-    case NAV_EXPLORING: {
-        if (info->going_home) {
-            stop_robot = true;
-            info->going_home = false;
-            break;
-        }
 
-        curr_waypoint = 0;
-        num_waypoints = 0;
+    case NAV_EXPLORING:
+        security_counter = 0;
+        nav_exploring_routine(info, &desired_pose, waypoints, &num_waypoints, &curr_waypoint);
+        break;
 
-        // we convert the position from Q16.16 into the "tile" position
-        // since each mini tile is 12.5cm * 12.5 cm and the Bigger tile that are represented in
-        // the search algorithms are 25cm * 25 cm we have to divide between  0.25 m in q16 which
-        // is 16384 or 2**14
-        //
-        // the offset of GRID_SIZE / 2 is because the (0,0) of   the robot is the middle of the grid
-
-        int16_t raw_gx = (int16_t)(info->pose.pos.x >> 14) + (GRID_SIZE / 2);
-        int16_t raw_gy = (int16_t)(info->pose.pos.y >> 14) + (GRID_SIZE / 2);
-
-        if (raw_gx < 0)
-            raw_gx = 0;
-        else if (raw_gx >= GRID_SIZE)
-            raw_gx = GRID_SIZE - 1;
-
-        if (raw_gy < 0)
-            raw_gy = 0;
-        else if (raw_gy >= GRID_SIZE)
-            raw_gy = GRID_SIZE - 1;
-
-        uint8_t grid_pos_x = (uint8_t)raw_gx;
-        uint8_t grid_pos_y = (uint8_t)raw_gy;
-        uint16_t dst_pos = BFS_frontier_search(_grid, grid_pos_x, grid_pos_y);
-
-        // if there is no frontier we give another try
-        if (dst_pos == 0xFFFF) {
-
-            dst_pos = find_patrol_goal(grid_pos_x, grid_pos_y);
-            if (dst_pos == 0xFFFF)
-                break;
-        }
-
-        uint8_t dst_x = (uint8_t)(dst_pos >> 8);
-        uint8_t dst_y = (uint8_t)(dst_pos);
-        num_waypoints = JPS_find_path(_grid, grid_pos_x, grid_pos_y, dst_x, dst_y, waypoints);
-        // if there is no way to get to that point
-        if (num_waypoints == 0) {
-            break;
-        } else {
-            info->reached_waypoint = false;
-            info->nav_state = NAV_WAYPOINT;
-            // we omit the first waypoint that is the position of the robot
-            curr_waypoint = (num_waypoints > 1) ? 1 : 0;
-            desired_pose.pos.x =
-                (((q16_t)(uint8_t)(waypoints[curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
-                ((q16_t)1 << 13);
-            desired_pose.pos.y =
-                (((q16_t)(uint8_t)(waypoints[curr_waypoint]) - (GRID_SIZE / 2)) << 14) +
-                ((q16_t)1 << 13);
-        }
-
-    }
-
-    break;
-
-    case NAV_HOME: {
-        int16_t raw_gx = (int16_t)(info->pose.pos.x >> 14) + (GRID_SIZE / 2);
-        int16_t raw_gy = (int16_t)(info->pose.pos.y >> 14) + (GRID_SIZE / 2);
-
-        if (raw_gx < 0)
-            raw_gx = 0;
-        else if (raw_gx >= GRID_SIZE)
-            raw_gx = GRID_SIZE - 1;
-
-        if (raw_gy < 0)
-            raw_gy = 0;
-        else if (raw_gy >= GRID_SIZE)
-            raw_gy = GRID_SIZE - 1;
-
-        uint8_t grid_pos_x = (uint8_t)raw_gx;
-        uint8_t grid_pos_y = (uint8_t)raw_gy;
-
-        num_waypoints =
-            JPS_find_path(_grid, grid_pos_x, grid_pos_y, GRID_SIZE / 2, GRID_SIZE / 2, waypoints);
-        if (num_waypoints == 0) {
-            break;
-        } else {
-            info->reached_waypoint = false;
-            info->nav_state = NAV_WAYPOINT;
-            // we omit the first waypoint that is the position of the robot
-            curr_waypoint = (num_waypoints > 1) ? 1 : 0;
-            desired_pose.pos.x =
-                (((q16_t)(uint8_t)(waypoints[curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
-                ((q16_t)1 << 13);
-            desired_pose.pos.y =
-                (((q16_t)(uint8_t)(waypoints[curr_waypoint]) - (GRID_SIZE / 2)) << 14) +
-                ((q16_t)1 << 13);
-        }
-        info->going_home = true;
-
-    } break;
+    case NAV_HOME:
+        nav_home_routine(info, &desired_pose, waypoints, &num_waypoints, &curr_waypoint);
+        break;
 
     case NAV_GUIDED:
-        P2DIR &= ~BIT1;
-        P2REN |= BIT1;
-        // pullup
-        P2OUT |= BIT1;
-
-        if ((P2IN & BIT1) == 0) {
-            info->nav_state = NAV_HOME;
-        }
+        nav_guided_routine(info);
         break;
+
     case NAV_STOP:
         nav_stop_routine(info);
         break;
     }
+
     return desired_pose;
 }
 static inline void nav_stop_routine(RobotInfo *info) {
@@ -258,83 +189,15 @@ static inline void nav_stop_routine(RobotInfo *info) {
         if ((P2IN & BIT1) == 0) {
             __delay_cycles(20000);
             if ((P2IN & BIT1) == 0) {
-                send_mapgrid();
+                send_mapgrid(&info->pose);
                 while ((P2IN & BIT1) == 0 && stop_robot) {
                 }
                 __delay_cycles(20000);
             }
         }
     }
-    while (true) {
-
-        if ((P2IN & BIT1) == 0) {
-            __delay_cycles(10000);
-            send_mapgrid();
-        }
-        if (stop_robot == false) {
-            P4OUT &= ~BIT7;
-            info->nav_state = NAV_EXPLORING;
-            break;
-        }
-    }
-}
-
-// to make the map less prone to errors we will not update the map if the robot is goiing to fast
-#define MAX_ANG_VEL FLOAT_TO_Q16(0.4)
-#define FRONT_SENSOR_OFF FLOAT_TO_Q16(0.08)
-#define SIDE_SENSOR_OFF FLOAT_TO_Q16(0.05)
-void fill_occupancy_grid(const RobotInfo *info, const SensorDistances distances) {
-
-    // if the robot is going to fast we dont calculate anything
-    if (info->ang_vel >= MAX_ANG_VEL || info->ang_vel <= -MAX_ANG_VEL) {
-        return;
-    } // Firstly lets calculate the position in global coordinates of the obstacles, since the
-    // distance sensors
-    //  are position in the front {1,0} , the left { 0,1 } and the right { 0 , -1} in local
-    //  coord of the robot we have to change the reference of the obstacles from local to global
-
-    ang_unit robot_ang = info->pose.ang;
-    Vec2 robot_vec = info->pose.pos;
-    int16_t x = (int16_t)(robot_vec.x >> 13) + HALF_SIZE;
-    int16_t y = (int16_t)(robot_vec.y >> 13) + HALF_SIZE;
-
-    _update_cell(x, y, -15);
-
-    if (distances.front_dist > MIN_DIST && distances.front_dist < MAX_DIST) {
-        Vec2 front_obstacle =
-            VEC_sum(&robot_vec,
-                    &(Vec2){Q16_mult(distances.front_dist + FRONT_SENSOR_OFF, Q16_cos(robot_ang)),
-                            Q16_mult(distances.front_dist + FRONT_SENSOR_OFF, Q16_sin(robot_ang))});
-        obstacle_update(&robot_vec, &front_obstacle);
-    } else if (distances.front_dist >= MAX_DIST) {
-
-        Vec2 front_obstacle = VEC_sum(&robot_vec, &(Vec2){Q16_mult(MAX_DIST, Q16_cos(robot_ang)),
-                                                          Q16_mult(MAX_DIST, Q16_sin(robot_ang))});
-        // no_obstacle_update(&robot_vec, &front_obstacle);
-    }
-    if (distances.left_dist < MAX_DIST && distances.left_dist > MIN_DIST) {
-        Vec2 left_obstacle =
-            VEC_sum(&robot_vec,
-                    &(Vec2){Q16_mult(distances.left_dist + SIDE_SENSOR_OFF, -Q16_sin(robot_ang)),
-                            Q16_mult(distances.left_dist + SIDE_SENSOR_OFF, Q16_cos(robot_ang))});
-        obstacle_update(&robot_vec, &left_obstacle);
-    } else if (distances.left_dist >= MAX_DIST) {
-
-        Vec2 left_obstacle = VEC_sum(&robot_vec, &(Vec2){Q16_mult(MAX_DIST, -Q16_sin(robot_ang)),
-                                                         Q16_mult(MAX_DIST, Q16_cos(robot_ang))});
-        // no_obstacle_update(&robot_vec, &left_obstacle);
-    }
-    if (distances.right_dist < MAX_DIST && distances.right_dist > MIN_DIST) {
-        Vec2 right_obstacle = VEC_sum(
-            &robot_vec,
-            &(Vec2){Q16_mult(distances.right_dist + SIDE_SENSOR_OFF, Q16_sin(robot_ang)),
-                    Q16_mult(-(distances.right_dist + SIDE_SENSOR_OFF), Q16_cos(robot_ang))});
-        obstacle_update(&robot_vec, &right_obstacle);
-    } else if (distances.right_dist >= MAX_DIST) {
-        Vec2 right_obstacle = VEC_sum(&robot_vec, &(Vec2){Q16_mult(MAX_DIST, Q16_sin(robot_ang)),
-                                                          Q16_mult(-MAX_DIST, Q16_cos(robot_ang))});
-        // no_obstacle_update(&robot_vec, &right_obstacle);
-    }
+    P4OUT &= ~BIT7;
+    info->nav_state = NAV_EXPLORING;
 }
 static uint16_t find_patrol_goal(uint8_t curr_x, uint8_t curr_y) {
     uint16_t best_pos = 0xFFFF;
@@ -356,4 +219,122 @@ static uint16_t find_patrol_goal(uint8_t curr_x, uint8_t curr_y) {
     }
 
     return best_pos;
+}
+static inline void nav_waypoint_routine(RobotInfo *info, Pose2D *desired_pose,
+                                        const uint16_t *waypoints, uint8_t num_waypoints,
+                                        uint8_t *curr_waypoint) {
+    if (info->reached_waypoint) {
+        info->reached_waypoint = false;
+        (*curr_waypoint)++;
+
+        if (*curr_waypoint >= num_waypoints) {
+            info->nav_state = NAV_EXPLORING;
+            return;
+        }
+    }
+
+    desired_pose->pos.x =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
+        ((q16_t)1 << 13);
+    desired_pose->pos.y =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint]) - (GRID_SIZE / 2)) << 14) + ((q16_t)1 << 13);
+}
+
+static inline void nav_exploring_routine(RobotInfo *info, Pose2D *desired_pose, uint16_t *waypoints,
+                                         uint8_t *num_waypoints, uint8_t *curr_waypoint) {
+    if (info->going_home) {
+        stop_robot = true;
+        info->going_home = false;
+        return;
+    }
+
+    *curr_waypoint = 0;
+    *num_waypoints = 0;
+
+    int16_t raw_gx = (int16_t)(info->pose.pos.x >> 14) + (GRID_SIZE / 2);
+    int16_t raw_gy = (int16_t)(info->pose.pos.y >> 14) + (GRID_SIZE / 2);
+
+    if (raw_gx < 0)
+        raw_gx = 0;
+    else if (raw_gx >= GRID_SIZE)
+        raw_gx = GRID_SIZE - 1;
+
+    if (raw_gy < 0)
+        raw_gy = 0;
+    else if (raw_gy >= GRID_SIZE)
+        raw_gy = GRID_SIZE - 1;
+
+    uint8_t grid_pos_x = (uint8_t)raw_gx;
+    uint8_t grid_pos_y = (uint8_t)raw_gy;
+    uint16_t dst_pos = BFS_frontier_search(_grid, grid_pos_x, grid_pos_y);
+
+    if (dst_pos == 0xFFFF) {
+        return;
+    }
+
+    uint8_t dst_x = (uint8_t)(dst_pos >> 8);
+    uint8_t dst_y = (uint8_t)(dst_pos);
+    *num_waypoints = JPS_find_path(_grid, grid_pos_x, grid_pos_y, dst_x, dst_y, waypoints);
+
+    if (*num_waypoints == 0) {
+        return;
+    }
+
+    info->reached_waypoint = false;
+    info->nav_state = NAV_WAYPOINT;
+    *curr_waypoint = (*num_waypoints > 1) ? 1 : 0;
+
+    desired_pose->pos.x =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
+        ((q16_t)1 << 13);
+    desired_pose->pos.y =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint]) - (GRID_SIZE / 2)) << 14) + ((q16_t)1 << 13);
+}
+
+static inline void nav_home_routine(RobotInfo *info, Pose2D *desired_pose, uint16_t *waypoints,
+                                    uint8_t *num_waypoints, uint8_t *curr_waypoint) {
+    int16_t raw_gx = (int16_t)(info->pose.pos.x >> 14) + (GRID_SIZE / 2);
+    int16_t raw_gy = (int16_t)(info->pose.pos.y >> 14) + (GRID_SIZE / 2);
+
+    if (raw_gx < 0)
+        raw_gx = 0;
+    else if (raw_gx >= GRID_SIZE)
+        raw_gx = GRID_SIZE - 1;
+
+    if (raw_gy < 0)
+        raw_gy = 0;
+    else if (raw_gy >= GRID_SIZE)
+        raw_gy = GRID_SIZE - 1;
+
+    uint8_t grid_pos_x = (uint8_t)raw_gx;
+    uint8_t grid_pos_y = (uint8_t)raw_gy;
+
+    *num_waypoints =
+        JPS_find_path(_grid, grid_pos_x, grid_pos_y, GRID_SIZE / 2, GRID_SIZE / 2, waypoints);
+
+    if (*num_waypoints == 0) {
+        return;
+    }
+
+    info->reached_waypoint = false;
+    info->nav_state = NAV_WAYPOINT;
+    *curr_waypoint = (*num_waypoints > 1) ? 1 : 0;
+
+    desired_pose->pos.x =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint] >> 8) - (GRID_SIZE / 2)) << 14) +
+        ((q16_t)1 << 13);
+    desired_pose->pos.y =
+        (((q16_t)(uint8_t)(waypoints[*curr_waypoint]) - (GRID_SIZE / 2)) << 14) + ((q16_t)1 << 13);
+
+    info->going_home = true;
+}
+
+static inline void nav_guided_routine(RobotInfo *info) {
+    P2DIR &= ~BIT1;
+    P2REN |= BIT1;
+    P2OUT |= BIT1;
+
+    if ((P2IN & BIT1) == 0) {
+        info->nav_state = NAV_HOME;
+    }
 }

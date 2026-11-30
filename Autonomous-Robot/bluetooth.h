@@ -21,7 +21,8 @@
 //( 8-N-1), async mode
 //
 // the first byte the micro sends so the master devices can receive the message
-#define START_BYTE 0xAA
+#define START_BYTE_ODOMETRY 0xAA
+#define START_BYTE_DISTANCES 0xAC
 
 // bytes that the protocol needs to send message
 

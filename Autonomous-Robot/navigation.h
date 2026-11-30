@@ -4,6 +4,7 @@
 #ifndef NAVIGATION_H
 #define NAVIGATION_H
 
+#include "config.h"
 #include "distance_sensor.h"
 #include "math_helper.h"
 #include "robot_info.h"
@@ -11,14 +12,14 @@
 // values to to calibrate the force camp system
 #define KATRACTIVE 100720
 #define KREPULSIVE 0
-// minimum distance that interferes with the robot
-#define MIN_DIST 100
-// maximum distance we want to believe our sensors
-#define MAX_DIST FLOAT_TO_Q16(0.8)
 
 // maximum of waypoints in the global planner por the JPS
 #define MAX_WAYPOINTS 36
 
+// review this so it does not exceed the maximum of an uint8 when divided by the poisiton_update_ms
+#define WAYPOINT_TIMEOUT_S (4.0)
+
+#define WAYPOINT_TIMEOUT (uint8_t)(WAYPOINT_TIMEOUT_S * 1000 / POSITION_UPDATE_MS)
 // struct that returns the information for the controller
 typedef struct VelData {
     q16_t linear_vel;

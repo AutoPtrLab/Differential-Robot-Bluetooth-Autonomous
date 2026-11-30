@@ -61,41 +61,42 @@ void config_odometry(void) {
     // // we enable the MPU
     I2C_write_data(PWR_MGMT_1, 0); // we set the sleep to zero
     __delay_cycles(1000000);
-    I2C_write_data(CONFIG_DIRECTION, 0x6); // setting the low-pass filter at the maximum value
+    I2C_write_data(CONFIG_DIRECTION, 0x5); // setting the low-pass filter at the 10 Hz value
 
-    _gyro_z_offset = set_gyro_offset(10);
+    _gyro_z_offset = set_gyro_offset(120);
 }
 
 // private function to filtrate the IMU signal(is giving peaks) using a median filter
 q16_t get_filtered_gyro(void) {
-    static q16_t gyro_data[4] = {0, 0, 0, 0}; // array of past values
-    static uint8_t gyro_id = 0;               // index of the gyro data
-    // we get the raw data
+    // static q16_t gyro_data[4] = {0, 0, 0, 0}; // array of past values
+    // static uint8_t gyro_id = 0;               // index of the gyro data
+    // // we get the raw data
     q16_t raw = get_gyro_z();
     raw = raw - _gyro_z_offset;
 
-    gyro_data[gyro_id] = raw;
-    gyro_id = (gyro_id + 1) & 3; // & 3 == % 4
+    // gyro_data[gyro_id] = raw;
+    // gyro_id = (gyro_id + 1) & 3; // & 3 == % 4
 
     // temp array to make the modifications and not touching the original array
-    q16_t temp[4];
-    for (unsigned int i = 0; i < 4; i++) {
-        temp[i] = gyro_data[i];
-    }
+    // q16_t temp[4];
+    // for (unsigned int i = 0; i < 4; i++) {
+    // temp[i] = gyro_data[i];
+    // }
     // bubble sort
-    for (unsigned int i = 0; i < 3; i++) {
-        for (unsigned int j = 0; j < 3 - i; j++) {
-            if (temp[j] > temp[j + 1]) {
-                q16_t aux = temp[j];
-                temp[j] = temp[j + 1];
-                temp[j + 1] = aux;
-            }
-        }
-    }
+    // for (unsigned int i = 0; i < 3; i++) {
+    // for (unsigned int j = 0; j < 3 - i; j++) {
+    // if (temp[j] > temp[j + 1]) {
+    // q16_t aux = temp[j];
+    // temp[j] = temp[j + 1];
+    // temp[j + 1] = aux;
+    // }
+    // }
+    // }
     // median of the array
-    q16_t filtered_val = (temp[1] + temp[2]) >> 1;
+    // q16_t filtered_val = (temp[1] + temp[2]) >> 1;
+    q16_t filtered_val = raw;
     // dead zone to prevent small noise
-    if (filtered_val < 600 && filtered_val > -600) {
+    if (filtered_val < 200 && filtered_val > -200) {
         filtered_val = 0;
     }
 
@@ -103,29 +104,25 @@ q16_t get_filtered_gyro(void) {
 }
 void update_odometry(RobotInfo *info, int16_t enc_left, int16_t enc_right) {
 
-    static int8_t stuck_counter = 0;
-    // if there is no moment we make the signal
-    // if (enc_left < 2 && enc_right < 2) {
-    // stuck_counter++;
-    // if (stuck_counter > 20) {
-    // info->is_stucked = true;
-    // }
-    // } else {
-    // stuck_counter = 0;
-    // }
+    static uint16_t prev_time = 0;
+    static q16_t prev_ang_vel = 0;
 
-    dist_debug = enc_left;
     // calculate the delta time
-    static uint16_t prev_time = 0; // variable that holds the previous instance this func was called
-    __bic_SR_register(GIE);
-    uint16_t current_time = TB0R;
-    __bis_SR_register(GIE);
-    uint16_t dt = current_time - prev_time; // delta time is in 1/32728 seconds
-    prev_time = current_time;
+    uint16_t current_time1, current_time2;
+    do {
+        current_time1 = TB0R;
+        current_time2 = TB0R;
+    } while (current_time1 != current_time2);
+
+    uint16_t dt = current_time1 - prev_time; // delta time is in 1/32728 seconds
+    prev_time = current_time1;
 
     q16_t ang_vel_q16 = get_filtered_gyro(); // filter the IMU signal
 
     info->ang_vel = ang_vel_q16; // we inform the robot info about the current velocity
+    // trapezoidal integration
+    q16_t avg_ang_vel = (prev_ang_vel + ang_vel_q16) >> 1;
+    prev_ang_vel = ang_vel_q16;
     // DISTANCE CALCULATION
 
     // dx = enc_cont * mm_per_pulse
@@ -149,9 +146,9 @@ void update_odometry(RobotInfo *info, int16_t enc_left, int16_t enc_right) {
     // the division
     ang_unit delta_theta = (ang_unit)(((int64_t)delta_theta_q16 * INV_2PI_X2_32) >> 32);
 
-    // calculation of the angle
-    q16_t gyro_delta_q16 = (q16_t)(((int64_t)ang_vel_q16 * (int64_t)dt) >>
-                                   15); // divide by 2^15 since the time is scaled
+    // calculation of the angle ( the + 16384 is to aporximate instead of truncate the values)
+    q16_t gyro_delta_q16 = ((q16_t)(((int64_t)avg_ang_vel * (int64_t)dt) + 16384) >>
+                            15); // divide by 2^15 since the time is scaled
     // q16_t gyro_delta_q16 = (q16_t)((int64_t)((int64_t)ang_vel_q16 * POSITION_UPDATE_MS) / 1000);
     ang_unit gyro_delta = (ang_unit)(((int64_t)gyro_delta_q16 * INV_2PI_X2_32) >> 32);
 
@@ -159,10 +156,10 @@ void update_odometry(RobotInfo *info, int16_t enc_left, int16_t enc_right) {
     int16_t delta_gyr = (int16_t)gyro_delta;
     int16_t delta_enc = (int16_t)delta_theta;
     // complementary filter normalize for dividing by 1024
-    int32_t mixed_delta = ((int32_t)delta_gyr * 973) + ((int32_t)delta_enc * 51);
+    int32_t mixed_delta = ((int32_t)delta_gyr * 1024) + ((int32_t)delta_enc * 0);
 
     // division by 1024
-    int16_t fused_delta = (int16_t)(mixed_delta >> 10);
+    int16_t fused_delta = (int16_t)((mixed_delta + 512) >> 10);
     // mid point aproximation of the angle
     ang_unit mid_angle = (ang_unit)(info->pose.ang + (fused_delta >> 1));
     // we calculate the new position before assigning the new angle
@@ -181,7 +178,7 @@ q16_t set_gyro_offset(uint8_t samples) {
         }
 
         total += raw;
-        __delay_cycles(600000);
+        __delay_cycles(6000);
     }
     return (q16_t)(total / samples);
 }
