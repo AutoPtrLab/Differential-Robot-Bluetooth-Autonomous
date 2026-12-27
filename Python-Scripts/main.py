@@ -4,16 +4,20 @@ import time
 import pygame
 import serial
 
-START_BYTE = 0xAA
-PACKET_SIZE = 10
+START_BYTE_ODOMETRY = 0xAA
+PACKET_SIZE_ODOMETRY = 10
+START_BYTE_DISTANCES = 0xAC
+PACKET_SIZE_DISTANCES = 12
 # the map grid
 MAP_START_BYTE = 0xAB
+MAP_TIMEOUT = 8.0
 
 MAP_DIM = 56
 MAP_SIZE = 6272
 
 
 def main():
+
     ser = serial.Serial()
     ser.baudrate = 9600
     ser.port = "/dev/rfcomm0"
@@ -37,6 +41,7 @@ def main():
     rang = 0.0
 
     map_buffer = bytearray()
+    map_start_time = None
     debug_grid = None
     while running:
         for event in pygame.event.get():
@@ -108,10 +113,12 @@ def main():
             if pkt_type is None or payload is None:
                 break
 
-            if pkt_type == "pose" and len(payload) >= PACKET_SIZE:
+            if pkt_type == "pose" and len(payload) >= PACKET_SIZE_ODOMETRY:
                 latest_pose = payload
 
             elif pkt_type == "map":
+                if len(map_buffer) == 0:
+                    map_start_time = time.monotonic()
                 print("map bit received")
                 map_buffer.extend(payload)
                 if len(map_buffer) >= MAP_SIZE:
@@ -128,6 +135,23 @@ def main():
                     debug_grid = new_grid
                     map_buffer.clear()
                     print("Mapa 56x56 reconstruido correctamente")
+            if pkt_type == "dist" and len(payload) >= PACKET_SIZE_DISTANCES:
+                front = int.from_bytes(payload[0:4], byteorder="little", signed=False)
+                left = int.from_bytes(payload[4:8], byteorder="little", signed=False)
+                right = int.from_bytes(payload[8:12], byteorder="little", signed=False)
+
+                print(
+                    f"Front: {front / 65536:.3f} | Left: {left / 65536:.3f} | Right: {(right / 65536.0):.3f}"
+                )
+
+        if (
+            len(map_buffer) > 0
+            and map_start_time is not None
+            and (time.monotonic() - map_start_time) >= MAP_TIMEOUT
+        ):
+            print(f"Timeout: incomplete_map({len(map_buffer)}/{MAP_SIZE} bytes).")
+            map_buffer.clear()
+            map_start_time = None
 
         if latest_pose is not None:
             robot_x = int.from_bytes(latest_pose[0:4], byteorder="little", signed=True)
@@ -168,8 +192,11 @@ def read_packet(ser):
         b = ser.read(1)
         if len(b) == 0:
             return None, None
-        if b[0] == START_BYTE:
+        if b[0] == START_BYTE_ODOMETRY:
             msg_type = "pose"
+            break
+        if b[0] == START_BYTE_DISTANCES:
+            msg_type = "dist"
             break
         if b[0] == MAP_START_BYTE:
             msg_type = "map"

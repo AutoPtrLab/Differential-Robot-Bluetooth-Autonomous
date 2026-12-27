@@ -33,9 +33,11 @@
 // this shouldnt be to late in case the encoders
 // overflows, depends of the velocity and how precise
 // is the encoder
-#define POSITION_UPDATE_MS 50U
+#define POSITION_UPDATE_MS 30U
 // this is the timer for the control of the motors
 //  this timer should always be less than the position update
 #define CONTROL_UPDATE_MS 50U
+// update time of the bluetooth message sending
+#define BT_UPDATE_MS 50U
 
 #endif // CONFIG_H

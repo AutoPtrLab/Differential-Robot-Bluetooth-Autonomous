@@ -63,7 +63,6 @@ void fill_occupancy_grid(const RobotInfo *info, const SensorDistances distances)
                             Q16_mult(distances.front_dist + FRONT_SENSOR_OFF, Q16_sin(robot_ang))});
         obstacle_update(&robot_vec, &front_obstacle);
     } else if (distances.front_dist >= MAX_DIST) {
-
         Vec2 front_obstacle = VEC_sum(&robot_vec, &(Vec2){Q16_mult(MAX_DIST, Q16_cos(robot_ang)),
                                                           Q16_mult(MAX_DIST, Q16_sin(robot_ang))});
         no_obstacle_update(&robot_vec, &front_obstacle);

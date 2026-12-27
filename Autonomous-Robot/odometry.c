@@ -61,6 +61,7 @@ void config_odometry(void) {
     // // we enable the MPU
     I2C_write_data(PWR_MGMT_1, 0); // we set the sleep to zero
     __delay_cycles(1000000);
+    I2C_write_data(0x1B, 0x10);            // GYRO_CONFIG: ±1000°/s
     I2C_write_data(CONFIG_DIRECTION, 0x5); // setting the low-pass filter at the 10 Hz value
 
     _gyro_z_offset = set_gyro_offset(120);
@@ -145,13 +146,12 @@ void update_odometry(RobotInfo *info, int16_t enc_left, int16_t enc_right) {
     // the 683565276 is the simplification of (1/2PI * 2^32) since we dont want to lose precision in
     // the division
     ang_unit delta_theta = (ang_unit)(((int64_t)delta_theta_q16 * INV_2PI_X2_32) >> 32);
-
     // calculation of the angle ( the + 16384 is to aporximate instead of truncate the values)
     q16_t gyro_delta_q16 = ((q16_t)(((int64_t)avg_ang_vel * (int64_t)dt) + 16384) >>
                             15); // divide by 2^15 since the time is scaled
     // q16_t gyro_delta_q16 = (q16_t)((int64_t)((int64_t)ang_vel_q16 * POSITION_UPDATE_MS) / 1000);
-    ang_unit gyro_delta = (ang_unit)(((int64_t)gyro_delta_q16 * INV_2PI_X2_32) >> 32);
-
+    ang_unit gyro_delta =
+        (ang_unit)((((int64_t)gyro_delta_q16 * INV_2PI_X2_32) + (1LL << 31)) >> 32);
     // cast to int  so we can have negative numbers back and ca
     int16_t delta_gyr = (int16_t)gyro_delta;
     int16_t delta_enc = (int16_t)delta_theta;

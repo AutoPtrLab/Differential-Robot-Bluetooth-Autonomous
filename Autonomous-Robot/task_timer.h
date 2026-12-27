@@ -21,8 +21,37 @@
 #define LEFT_RIGHT_DS_CYCLES (uint16_t)((LEFT_RIGHT_DS_MS * ACLK_HZ) / 1000UL)
 #define POSITION_UPDATE_CYCLES (uint16_t)((POSITION_UPDATE_MS * ACLK_HZ) / 1000UL)
 #define CONTROL_UPDATE_CYCLES (uint16_t)((CONTROL_UPDATE_MS * ACLK_HZ) / 1000UL)
+#define BT_UPDATE_CYCLES (uint16_t)((BT_UPDATE_MS * ACLK_HZ) / 1000UL)
 extern volatile bool
     debug_main_loop; // configuration of the Master clock that determines the frequency of the tasks
 void config_task_timer(void);
+
+extern volatile bool _is_update_control_ready;
+extern volatile bool _is_update_pos_ready;
+extern volatile bool _is_update_bt_ready;
+// getter for the flag of control
+static inline bool is_control_update_ready_n_clean(void) {
+    if (_is_update_control_ready) {
+        _is_update_control_ready = false;
+        return true;
+    }
+    return false;
+}
+
+static inline bool is_pos_update_ready_n_clean(void) {
+    if (_is_update_pos_ready) {
+        _is_update_pos_ready = false;
+        return true;
+    }
+    return false;
+}
+
+static inline bool is_bt_update_ready_n_clean(void) {
+    if (_is_update_bt_ready) {
+        _is_update_bt_ready = false;
+        return true;
+    }
+    return false;
+}
 
 #endif

@@ -31,11 +31,8 @@
 // ========GLOBAL VARIABLES=======
 
 // int32_t gyro_debug;
-// this vartiable is used in the interrupt rutine
-// in the task timer so is defined there
-extern volatile bool _is_update_pos_ready;
 
-// variablea that holds the count of the encoders, it decreases when its going
+// variable that holds the count of the encoders, it decreases when its going
 // backwards
 extern volatile int16_t _enc_left_cont;
 extern volatile int16_t _enc_right_cont;
@@ -47,12 +44,6 @@ extern volatile int8_t enc_right_dir;
 // encoders count getters , they clean the counter everytime
 static inline int16_t enc_get_left(void) { return _enc_left_cont; }
 static inline int16_t enc_get_right(void) { return _enc_right_cont; }
-// checks if the update flag is high and cleans the flag
-static inline bool is_pos_update_ready_n_clean(void) {
-    bool aux = _is_update_pos_ready;
-    _is_update_pos_ready = false;
-    return aux;
-}
 
 // returns the angular velocity in the z axis in Q16 degrees p
 static inline q16_t get_gyro_z(void) {
@@ -66,11 +57,19 @@ static inline q16_t get_gyro_z(void) {
 
     // gyro_debug = value;
 
+    // 250 degrees/s CONFIG
     // since the scaling to get deegres pero second is to divide by 131 , and we want q16 rad/s we
     // multiply Pi/180 and then * 65536 , this gives as a
     //  constant of aroung 8.73 , multiplying by 2^16 * 8.73 and then dividing by 2^16 get us the
     //  Q16 rad/s
-    return (q16_t)(((int64_t)value * 572224L) >> 16);
+    // 572224= PI/180 / 131 × 65536 × 65536
+    // 1000 degrees/s CONFIG
+    // since the scaling to get deegres pero second is to divide by 32.8 , and we want q16 rad/s we
+    // multiply Pi/180 and then * 65536 , this gives as a
+    //  constant of aroung 8.73 , multiplying by 2^16 * 8.73 and then dividing by 2^16 get us the
+    //  Q16 rad/s
+    // 2285406 = PI/180 / 32,8 × 65536 × 65536
+    return (q16_t)(((int64_t)value * 2285406L) >> 16);
 }
 
 // configuration of the encoder ports

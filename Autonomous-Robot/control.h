@@ -10,13 +10,6 @@
 
 // global variable defining the task timer
 
-extern volatile bool _is_update_control_ready;
-// getter for the flag of control
-static inline bool is_control_update_ready_n_clean(void) {
-    bool aux = _is_update_control_ready;
-    _is_update_control_ready = false;
-    return aux;
-}
 // receives the apprixmate PWM value
 void update_control(int16_t linear_vel, int16_t ang_vel, int16_t left_enc, int16_t right_enc);
 

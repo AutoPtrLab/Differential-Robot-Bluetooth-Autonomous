@@ -1,10 +1,13 @@
 #include "motor.h"
+#include "in430.h"
 #include <ctype.h>
 #include <stdint.h>
 
 // configuration of the motor pins
+//
 void config_mt(void) {
     // sets as and exit AIN1 and AIN2
+    //
     P1DIR |= BIT4 | BIT5;
     // sets as and exit BIN1 and BIN2
     P2DIR |= BIT0 | BIT6;
@@ -23,14 +26,14 @@ void config_mt(void) {
     TA0CCTL2 |= OUTMOD_7;
 
     // the clock resets when the counters reachs 50, the velocity of the motor
-   // changes with the duty cycles
+    // changes with the duty cycles
     TA0CCR0 = 50;
     TA0CCR2 = 25;
     TA0CCR1 = 25;
 
     // prepare the STBY pin
     P8DIR |= BIT2;
-   // we star with the syby
+    // we star with the syby
     P8OUT |= BIT2;
     // neutral configuration
     P1OUT &= ~BIT4;

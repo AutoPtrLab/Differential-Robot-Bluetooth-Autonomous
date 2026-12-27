@@ -19,7 +19,7 @@
 // review this so it does not exceed the maximum of an uint8 when divided by the poisiton_update_ms
 #define WAYPOINT_TIMEOUT_S (4.0)
 
-#define WAYPOINT_TIMEOUT (uint8_t)(WAYPOINT_TIMEOUT_S * 1000 / POSITION_UPDATE_MS)
+#define WAYPOINT_TIMEOUT (uint8_t)(WAYPOINT_TIMEOUT_S * 100 / POSITION_UPDATE_MS)
 // struct that returns the information for the controller
 typedef struct VelData {
     q16_t linear_vel;
